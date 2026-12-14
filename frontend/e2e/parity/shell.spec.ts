@@ -6,6 +6,9 @@ import { radioBox } from "../support/radio";
 // project: light and dark at 390 and 1440 px, plus the landing's drawn width, 1280 px. The boards are not read here.
 
 const width = (page: Page) => page.viewportSize()!.width;
+// FE-120 (founder, 14 Dec 2026: "1200 px rail everywhere, today's size (Recommended)"): the landing's content, the logo and
+// the footer links sit on the 1200 px rail on every page (20 px sides on a phone, 32 from md, 40 from lg).
+const railX = (w: number) => Math.max(0, (w - 1200) / 2) + (w >= 1024 ? 40 : w >= 768 ? 32 : 20);
 
 // Chooses the Larger text size through the real control: the Menu on the landing at phone width, else the Display button.
 async function chooseLarger(page: Page) {
@@ -86,7 +89,8 @@ test("S-1: a card has the sheen, the lit edge and the shadow; the main button ha
     expect(probe.field.shadow).not.toBe("none");
 });
 
-test("S-2: the landing's content box is 1152 px and centred at 1280 and 1440, with 16 px sides on a phone", async ({
+// 14 Dec 2026 (FE-120): the landing's content moved to the shared 1200 px rail (it was 1152 px, 16 px sides on a phone).
+test("S-2: the landing's content box is on the 1200 px rail: 1120 px and centred from 1200, with 20 px sides on a phone", async ({
     page,
 }) => {
     await page.goto("/");
@@ -102,13 +106,9 @@ test("S-2: the landing's content box is 1152 px and centred at 1280 and 1440, wi
                 right: r.right - parseFloat(cs.paddingRight),
             };
         });
-    if (w >= 1280) {
-        expect(box.right - box.left).toBe(1152);
-        expect(box.left).toBe((w - 1152) / 2);
-    } else {
-        expect(box.left).toBe(16);
-        expect(box.right).toBe(w - 16);
-    }
+    expect(box.left).toBe(railX(w));
+    expect(box.right).toBe(w - railX(w));
+    if (w >= 1200) expect(box.right - box.left).toBe(1120);
 });
 
 // How it works left InnerPage in #593, the Privacy notice in #605, #606 removed the Accessibility statement and #608 redesigned the 404
@@ -156,9 +156,29 @@ test("H-1 and H-2: the mark is 34, 30 or 26 px, the wordmark 26 or 23 px in the 
     const accent = (await isDark(page)) ? "rgb(159, 211, 186)" : "rgb(21, 63, 53)";
     expect(await style(page, "header .wordmark", "color")).toBe(accent);
     expect(await style(page, "header .wordmark", "font-weight")).toBe("700");
+    // 14 Dec 2026 (#609): every page has the landing's header (the landing v2 renders), so an inner page's brand is the
+    // landing's size too (it was 26 px and 23 px).
     await page.goto("/how-it-works");
-    expect((await page.locator("header .brand-mark").boundingBox())!.height).toBe(26);
-    expect(await px(page, "header .wordmark", "font-size")).toBe(23);
+    expect((await page.locator("header .brand-mark").boundingBox())!.height).toBe(
+        w >= 768 ? 34 : 30,
+    );
+    expect(await px(page, "header .wordmark", "font-size")).toBe(w >= 768 ? 26 : 23);
+});
+
+// #609 review (P2-1): the shared header's larger brand sizes are scoped to the site header, so the chat page's own top bar keeps
+// its 26 px mark and 23 px wordmark.
+test("H-1 and H-2: the chat page's own top bar keeps its 26 px mark and 23 px wordmark", async ({
+    page,
+}) => {
+    await page.goto("/chat");
+    const banner = page.getByRole("banner");
+    expect((await banner.locator(".brand-mark").first().boundingBox())!.height).toBe(26);
+    expect(
+        await banner
+            .locator(".wordmark")
+            .first()
+            .evaluate((el) => parseFloat(getComputedStyle(el).fontSize)),
+    ).toBe(23);
 });
 
 test("H-1: the mark is hidden from screen readers and the link is named Vestagraph home", async ({
@@ -169,22 +189,69 @@ test("H-1: the mark is hidden from screen readers and the link is named Vestagra
     await expect(page.locator("header .brand-mark")).toHaveAttribute("aria-hidden", "true");
 });
 
-test("H-3: the landing's Main nav has How it works and About the data, each at least 44 px tall (from md)", async ({
+// 14 Dec 2026 (#609): the Main nav is on every page from md (the landing v2 renders), not only on the landing.
+for (const path of ["/", "/how-it-works", "/area"]) {
+    test(`H-3: on ${path} the Main nav has How it works and About the data, each at least 44 px tall (from md)`, async ({
+        page,
+    }) => {
+        await page.goto(path);
+        const nav = page.getByRole("navigation", { name: "Main" });
+        if (width(page) < 768) {
+            await expect(nav).toBeHidden();
+            return;
+        }
+        const links = nav.getByRole("link");
+        await expect(links).toHaveText(["How it works", "About the data"]);
+        await expect(links.nth(0)).toHaveAttribute("href", "/how-it-works");
+        await expect(links.nth(1)).toHaveAttribute("href", "/about-the-data");
+        for (const link of await links.all()) {
+            expect((await link.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+            expect(await link.evaluate((el) => getComputedStyle(el).textDecorationLine)).toBe(
+                "none",
+            );
+        }
+    });
+}
+
+test("#609, FE-120: on every page the logo and the first footer link sit on the 1200 px rail; the bar is 76 px from md", async ({
     page,
 }) => {
-    await page.goto("/");
-    const nav = page.getByRole("navigation", { name: "Main" });
-    if (width(page) < 768) {
-        await expect(nav).toBeHidden();
-        return;
-    }
-    const links = nav.getByRole("link");
-    await expect(links).toHaveText(["How it works", "About the data"]);
-    for (const link of await links.all()) {
-        expect((await link.boundingBox())!.height).toBeGreaterThanOrEqual(44);
-        expect(await link.evaluate((el) => getComputedStyle(el).textDecorationLine)).toBe("none");
+    const w = width(page);
+    for (const path of ["/", "/how-it-works", "/about-the-data", "/privacy", "/no-such-page"]) {
+        await page.goto(path);
+        const at = await page.evaluate(() => ({
+            brand: document.querySelector("header .brand-link")!.getBoundingClientRect().x,
+            footerLink: document.querySelector("footer nav a")!.getBoundingClientRect().x,
+            bar: document.querySelector("header > .shell-bar")!.getBoundingClientRect().height,
+        }));
+        expect(at.brand, path).toBe(railX(w));
+        expect(at.footerLink, path).toBe(railX(w));
+        if (w >= 768) expect(at.bar, path).toBe(76);
     }
 });
+
+// FE-120: each page's h1 starts on the same rail as the logo, so the logo lines up with the heading.
+for (const [path, ready] of [
+    ["/how-it-works", undefined],
+    ["/about-the-data", undefined],
+    ["/privacy", undefined],
+    ["/energy-certificate", undefined],
+    ["/use-in-chatgpt-or-claude", undefined],
+    ["/area#sample", "NB1 4XY"],
+    // The 404 is on the rail since #608 (merged 14 Dec 2026).
+    ["/no-such-page", undefined],
+] as const) {
+    test(`FE-120: on ${path} the h1 lines up with the header logo`, async ({ page }) => {
+        await page.goto(path);
+        const h1 = page.getByRole("heading", { level: 1, ...(ready ? { name: ready } : {}) });
+        await expect(h1).toBeVisible();
+        await page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished)));
+        const brand = (await page.locator("header .brand-link").boundingBox())!;
+        const heading = (await h1.boundingBox())!;
+        expect(heading.x).toBe(brand.x);
+        expect(brand.x).toBe(railX(width(page)));
+    });
+}
 
 test("H-4: on a phone the landing has one round 44 px Menu button holding the links and Display; inner pages keep Display", async ({
     page,
@@ -273,6 +340,31 @@ for (const viewport of [320, 768]) {
             expect(overflow).toBeLessThanOrEqual(0);
         });
     }
+}
+
+// #609 visual review (14 Dec 2026): at 320 px and the Larger text size an inner page's header stays one row; the Display button
+// shows its icon only there, keeps its name and stays a 44 px target. The landing keeps its Menu.
+for (const path of ["/", "/how-it-works", "/privacy"]) {
+    test(`at 320 px and Larger text on ${path} the header is one row and its control keeps its name`, async ({
+        page,
+    }) => {
+        test.skip(width(page) >= 768, "phone only");
+        await page.setViewportSize({ width: 320, height: 800 });
+        await page.goto(path);
+        await chooseLarger(page);
+        const brand = (await page.locator("header .brand-link").boundingBox())!;
+        const control = page.getByRole(
+            "button",
+            path === "/" ? { name: "Menu", exact: true } : { name: "Display: theme and text size" },
+        );
+        await expect(control).toBeVisible();
+        const box = (await control.boundingBox())!;
+        expect(box.height).toBeGreaterThanOrEqual(44);
+        expect(box.width).toBeGreaterThanOrEqual(44);
+        // One row: the control starts above the brand link's bottom edge.
+        expect(box.y).toBeLessThan(brand.y + brand.height);
+        expect(box.x + box.width).toBeLessThanOrEqual(320);
+    });
 }
 
 test("H-5: the Display button reads Display, with an icon, and the selected segment has a visible border (R25)", async ({
@@ -396,13 +488,14 @@ test("S-8: the page has no peach wash (agent's call, per tokens.css)", async ({ 
     expect(await style(page, "[data-shell]", "background-image")).not.toContain("255, 241, 220");
 });
 
-test("F-3: the landing footer has 8 px between the links and the small print; an inner page has 4 px", async ({
+// 14 Dec 2026 (#609): an inner page's footer is the landing's (the landing v2 renders), so it has 8 px too (it had 4 px).
+test("F-3: the footer has 8 px between the links and the small print, on the landing and on an inner page", async ({
     page,
 }) => {
     await page.goto("/");
     expect(await px(page, "footer > .shell-bar", "row-gap")).toBe(8);
     await page.goto("/how-it-works");
-    expect(await px(page, "footer > .shell-bar", "row-gap")).toBe(4);
+    expect(await px(page, "footer > .shell-bar", "row-gap")).toBe(8);
 });
 
 test("S-7: a focused main button, field and card keep their own shadow and, in dark, add the halo", async ({
