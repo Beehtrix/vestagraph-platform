@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { openSection } from "../support/privacy-rows";
 import { radioBox } from "../support/radio";
 
 // Board parity for the inner pages (Task 7, review IDs HW-1 to HW-6, PR-1 to PR-6, stubs and the 404 page):
@@ -25,8 +26,11 @@ async function chooseLarger(page: Page) {
     await expect(page.getByRole("dialog")).toBeHidden();
 }
 
-// How it works has its own layout (Editorial Field Guide, #593) and its own checks in how-it-works.spec.ts.
-const PAGES = ["/privacy"] as const;
+// How it works (Editorial Field Guide, #593) and the Privacy notice (Layered Privacy Notice, #605) have their own layouts and their
+// own checks in how-it-works.spec.ts and privacy.spec.ts. The frame's checks run on the 404 page, the one InnerPage page left (#606
+// removed the Accessibility statement; the stubs have their own designs; #608 redesigns the 404 page and re-homes these). It has no
+// back link and no sections, so HW-2, HW-3 and the h2 and body sizes of HW-4 skip there (#605 review, P2-3).
+const PAGES = ["/no-such-page"] as const;
 
 for (const path of PAGES) {
     test.describe(path, () => {
@@ -51,6 +55,10 @@ for (const path of PAGES) {
         });
 
         test("HW-2: every h2 section has a 1 px top border", async ({ page }) => {
+            test.skip(
+                (await page.locator("main .inner-page > section").count()) === 0,
+                "this page has no sections",
+            );
             const borders = await page.locator("main .inner-page > section").evaluateAll((els) =>
                 els.map((el) => {
                     const cs = getComputedStyle(el);
@@ -65,6 +73,7 @@ for (const path of PAGES) {
             page,
         }) => {
             const link = page.getByRole("link", { name: "← Back to Vestagraph" });
+            test.skip((await link.count()) === 0, "this page has no back link");
             expect(await link.evaluate((el) => getComputedStyle(el).textDecorationLine)).toBe(
                 "none",
             );
@@ -77,8 +86,12 @@ for (const path of PAGES) {
             const wide = width(page) >= 768;
             expect(await px(page, "main h1", "font-size")).toBe(wide ? 44 : 28);
             expect(await px(page, "main h1 + p", "font-size")).toBe(wide ? 18 : 17);
-            expect(await px(page, "main .inner-page h2", "font-size")).toBe(wide ? 26 : 22);
-            expect(await px(page, "main .inner-page section p", "font-size")).toBe(wide ? 17 : 16);
+            if ((await page.locator("main .inner-page h2").count()) > 0) {
+                expect(await px(page, "main .inner-page h2", "font-size")).toBe(wide ? 26 : 22);
+                expect(await px(page, "main .inner-page section p", "font-size")).toBe(
+                    wide ? 17 : 16,
+                );
+            }
         });
 
         test("HW-5 and PR-6: a stand-alone arrow link is at least 44 px tall, 17 px (16 on a phone) at weight 500, underline offset 3", async ({
@@ -136,6 +149,8 @@ test("PR-1: Privacy's headings, lists and leads use the same column and sizes (l
     ).toBeGreaterThanOrEqual(600);
     // PR-4 (the three Remembering choices as a 22 px list) returns with that section (SE-13, Recent postcodes). Until then
     // the list of hosting services is the page's one list, with the same indent.
+    // "Hosting and security" is a closed row since #605: open it, as a reader does, so its list is in the accessibility tree.
+    await openSection(page, "Hosting and security");
     const list = page.getByRole("region", { name: "Hosting and security" }).getByRole("list");
     await expect(list.getByRole("listitem")).toHaveCount(4);
     expect(await list.evaluate((el) => getComputedStyle(el).paddingLeft)).toBe("22px");
