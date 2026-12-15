@@ -1,5 +1,7 @@
 import { useId } from "react";
 import { Icon } from "@/components/art/Icon";
+import { DistanceBar } from "@/components/DistanceBar";
+import { VestagraphLoader } from "@/components/VestagraphLoader";
 import { COPY } from "@/lib/chat/copy";
 import {
     isNearby,
@@ -79,7 +81,10 @@ export function Thread({
                         {turn.sentences.length > 0 ? (
                             <p className="chat-answer m-0">{turn.sentences.join(" ")}</p>
                         ) : turn.streaming ? (
-                            <span className="chat-writing-dot" aria-hidden="true" />
+                            // Silent: the composer's polite region announces "Writing…" once (WCHAT-62).
+                            <div className="flex self-start">
+                                <VestagraphLoader size="xs" label={COPY.writing} announce={false} />
+                            </div>
                         ) : null}
                         {turn.widgets.map((widget, place) =>
                             isNearby(widget) ? (
@@ -133,8 +138,8 @@ function WidgetSkeleton() {
 
 /**
  * The Nearby widget, drawn from the tool result only (WCHAT-12, WCHAT-13): each place's name, its distance and walking time as the
- * server wrote them, "Not known" where one is missing (rule 7). The render's proportional bars are left out: the tool result carries
- * no ratio, and the page calculates nothing (rule 2).
+ * server wrote them, "Not known" where one is missing (rule 7). The proportional bar is the server's percent for the place (DA-48,
+ * #638): drawn as sent, none where the server sends none, and a real 0% keeps a minimum mark. The page calculates nothing (rule 2).
  */
 function NearbyWidget({
     widget,
@@ -171,6 +176,14 @@ function NearbyWidget({
                                 <span className="text-secondary text-sm">({place.walking})</span>
                             )}
                         </span>
+                        {place.bar === null || place.bar === undefined ? null : (
+                            <DistanceBar
+                                percent={place.bar}
+                                trackClass="bg-(--color-land-sheet-divider)"
+                                fillClass="bg-(--color-accent-primary)"
+                                className="basis-full"
+                            />
+                        )}
                     </li>
                 ))}
             </ul>

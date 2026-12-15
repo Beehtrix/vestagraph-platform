@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useActionState, useEffect, useRef, useState, type FormEvent } from "react";
 import { OutboundLink } from "@/components/area/OutboundLink";
+import { VestagraphLoader } from "@/components/VestagraphLoader";
 import { FORMAT_ERROR, normaliseNumber } from "@/lib/energy/number";
 import { REGISTER_CONNECTED } from "@/lib/energy/register";
 import { INITIAL_STATE, type LookupState } from "@/lib/energy/state";
@@ -12,6 +13,8 @@ import { CheckingSkeleton } from "./CheckingSkeleton";
 import { EmptyCards } from "./EmptyCards";
 import { ReferenceStrip } from "./ReferenceStrip";
 import { StatePanel } from "./StatePanel";
+
+const CHECKING_RECORDS = "Checking official records…";
 
 type Action = (previous: LookupState, form: FormData) => Promise<LookupState>;
 
@@ -157,6 +160,11 @@ export function EnergyLookup({
                     </form>
                 </div>
             </div>
+            {/* One persistent polite region, outside the aria-busy block, so the wait is announced when its text changes (as Check an
+                area does). The visible loader below is silent. */}
+            <p className="sr-only" aria-live="polite" data-epc-announcer="">
+                {pending ? CHECKING_RECORDS : ""}
+            </p>
             <div className="epc-wrap epc-body" ref={result} aria-busy={pending ? true : undefined}>
                 <Result state={state} pending={pending} hidden={showError} connected={connected} />
             </div>
@@ -175,7 +183,15 @@ function Result({
     hidden: boolean;
     connected: boolean;
 }) {
-    if (pending) return <CheckingSkeleton />;
+    if (pending)
+        return (
+            <>
+                <div className="mb-4 flex">
+                    <VestagraphLoader size="sm" label={CHECKING_RECORDS} announce={false} />
+                </div>
+                <CheckingSkeleton />
+            </>
+        );
     if (hidden || state.kind === "empty" || state.kind === "format-error")
         return <EmptyCards connected={connected} />;
     return (

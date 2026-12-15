@@ -375,6 +375,34 @@ describe("ChatWorkspace: one request at a time (Codex round 1)", () => {
         expect(calls).toBe(1);
     });
 
+    it("test_waitingForTheFirstSentence_showsTheXsLoaderSilently_andWritesTheAnswerAfter (#625, WCHAT-62)", async () => {
+        const user = userEvent.setup();
+        const service = fakeService({});
+        let release: () => void = () => {};
+        service.send = async function* () {
+            yield { type: "steps", steps: [{ label: "Looking up", state: "now" }] } as ChatEvent;
+            await new Promise<void>((resolve) => (release = resolve));
+            yield { type: "sentence", text: "Only answer." } as ChatEvent;
+            yield { type: "done", left: 13 } as ChatEvent;
+        };
+        render(<ChatWorkspace service={service} initialHandover={null} />);
+        await agree(user);
+        await user.type(screen.getByRole("textbox", { name: COPY.message }), "Hi{Enter}");
+        const loader = await waitFor(() => {
+            const found = document.querySelector('[data-chat-turn="assistant"] .vg-loader');
+            expect(found).not.toBeNull();
+            return found!;
+        });
+        expect(loader).toHaveAttribute("data-size", "xs");
+        expect(loader).toHaveTextContent(COPY.writing);
+        // Silent: the composer's polite region is the one announcement.
+        expect(loader).not.toHaveAttribute("role");
+        expect(loader).not.toHaveAttribute("aria-live");
+        await act(async () => release());
+        expect(await screen.findByText("Only answer.", ANSWER)).toBeInTheDocument();
+        expect(document.querySelector('[data-chat-turn="assistant"] .vg-loader')).toBeNull();
+    });
+
     it("test_staleRequestFinishing_doesNotChangeTheCurrentAnswerOrAnnouncement", async () => {
         const user = userEvent.setup();
         const service = fakeService({});
@@ -771,6 +799,41 @@ describe("ChatWorkspace: answers (WCHAT-09 to WCHAT-13, WCHAT-15, WCHAT-62, WCHA
         await user.type(screen.getByRole("textbox", { name: COPY.message }), "Hi{Enter}");
         await waitFor(() => expect(service.sent).toHaveLength(1));
         expect(document.querySelector('[data-chat-turn="assistant"]')).toBeNull();
+    });
+
+    it("test_nearbyWidget_drawsEachPlacesBarFromTheServer_andNoneWhereItSendsNone (DA-48, #638)", async () => {
+        const user = userEvent.setup();
+        const withBars: ChatEvent[] = NEARBY.map((event) =>
+            event.type === "widget" && "places" in event.widget
+                ? {
+                      type: "widget",
+                      widget: {
+                          ...event.widget,
+                          places: [
+                              { name: "Far stop", display: "400 m", walking: null, bar: 100 },
+                              { name: "Here stop", display: "0 m", walking: null, bar: 0 },
+                              { name: "No distance", display: null, walking: null, bar: null },
+                              { name: "Old payload", display: "50 m", walking: null },
+                          ],
+                      },
+                  }
+                : event,
+        );
+        render(
+            <ChatWorkspace service={fakeService({ replies: [withBars] })} initialHandover={null} />,
+        );
+        await agree(user);
+        await user.type(screen.getByRole("textbox", { name: COPY.message }), "Hi{Enter}");
+        await screen.findByRole("region", { name: "Nearby places, NB1 4XY" });
+        const bars = [...document.querySelectorAll("[data-chat-widget] [data-distance-bar]")];
+        // The server's percent, drawn as sent; a real 0 keeps the minimum mark; null or no field draws no bar (rule 7).
+        expect(bars.map((bar) => bar.getAttribute("data-distance-bar"))).toEqual(["100", "0"]);
+        expect(bars[0]).toHaveAttribute("aria-hidden", "true");
+        // The track uses a token the chat page loads (chat.css uses it for the widget rows), not the area page's atlas token (P2-1).
+        expect(bars[0]).toHaveClass("bg-(--color-land-sheet-divider)");
+        expect(bars[0]).not.toHaveClass("bg-(--atlas-linen-edge)");
+        expect(bars[0]?.querySelector("[data-bar-fill]")).toHaveStyle({ width: "100%" });
+        expect(bars[1]?.querySelector("[data-bar-fill]")).toHaveAttribute("data-minimum-mark");
     });
 
     it("test_twoNearbyWidgetsForOnePostcode_haveTheirOwnHeadingIds (review P2-6)", async () => {
