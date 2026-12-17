@@ -1,8 +1,10 @@
-"""What the place topics share (batch 6, 6C): stops (`transport_stop`) and schools (`school`).
+"""What the place topics share (batch 6, 6C): stops (`transport_stop`) and schools (`school`);
+the OpenStreetMap places (`amenity`, batch 7, 7C) follow the same rules, with parks measured to
+their nearest edge (see that module).
 
 Join: the postcode's point (ONSPD `OSEAST1M`, `OSNRTH1M`). SQL selects the candidates whose grid
 point lies in a square of whole metres around it, as wide as the topic's search limit
-(`vestagraph_area.priorities.PLACE_SEARCH_LIMITS`, 5,000 m for both, FE-12), so the edition's
+(`vestagraph_area.priorities.PLACE_SEARCH_LIMITS`, 5,000 m for each, FE-12), so the edition's
 `easting` index is used (each loader declares it; the design's "a box on easting and northing").
 SQL only selects: it returns the published code, words and grid point, never a distance.
 `vestagraph_area.nearest.nearest_places` then decides which are inside the limit (exactly, the
@@ -16,7 +18,7 @@ A place is found by its distance from the postcode, whatever its own nation (con
 batch 6): a Welsh school or a station whose NaPTAN block names no nation is a real nearby place.
 England-first (rule 6) applies to the postcode, which the lookup has already decided.
 
-Coverage: the found postcode is in England, inside both sources' coverage, so the topic is
+Coverage: the found postcode is in England, inside each source's coverage, so the topic is
 covered; covered with no place inside the limit is `no-record-in-source` ("No ... recorded in
 this source"; the page adds the search distance, TOPIC-09), never "none nearby".
 """
@@ -34,8 +36,8 @@ from vestagraph_area.records import InvalidAreaDataError
 
 from vestagraph_area_read.topics import ENGLAND, Coverage, Place
 
-# The record topics with a module that lists places (the amenity places come with batch 7).
-PLACE_TOPICS: tuple[str, ...] = ("transport-stop", "school")
+# The record topics with a module that lists places (amenity: OpenStreetMap places, batch 7, 7C).
+PLACE_TOPICS: tuple[str, ...] = ("transport-stop", "school", "amenity")
 
 
 def box(place: Place, limit_metres: Fraction) -> dict[str, int]:
