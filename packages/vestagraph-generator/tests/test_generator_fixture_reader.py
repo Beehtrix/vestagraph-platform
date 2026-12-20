@@ -270,3 +270,12 @@ def test_read_fixtures_number_with_an_exponent_raises_invalid_data(
 
     with pytest.raises(InvalidDataError, match=r"homes\.json.*exponent"):
         read_fixtures(fixtures)
+
+
+def test_read_fixtures_deeply_nested_json_raises_invalid_data(tmp_path: Path) -> None:
+    fixtures = copy_data_to(tmp_path)
+    path = fixtures / "data" / "homes.json"
+    path.write_text("[" * 100_000 + "]" * 100_000, encoding="utf-8")
+
+    with pytest.raises(InvalidDataError, match=r"homes\.json.*nested too deeply to read"):
+        read_fixtures(fixtures)
